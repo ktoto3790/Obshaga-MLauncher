@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -331,7 +332,7 @@ namespace ApertureWebInstaller
                         ReleaseAssetInfo zipAsset = null;
                         ReleaseAssetInfo exeAsset = null;
 
-                        var assets = root != null && root.ContainsKey("assets") ? root["assets"] as object[] : null;
+                        var assets = root != null && root.ContainsKey("assets") ? root["assets"] as IEnumerable : null;
                         if (assets != null)
                         {
                             foreach (var item in assets)
