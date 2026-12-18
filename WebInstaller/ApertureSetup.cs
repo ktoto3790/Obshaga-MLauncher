@@ -46,7 +46,11 @@ namespace ApertureWebInstaller
 
     internal sealed class InstallerForm : Form
     {
-        private const string GitHubRepo = "ktoto3790/Obshaga-MLauncher";
+        private static readonly string[] GitHubRepos =
+        {
+            "Dyadenka-obsh/Obshaga-MLauncher",
+            "ktoto3790/Obshaga-MLauncher"
+        };
         private const string AppDisplayName = "Aperture Launcher";
         private const string ExeFileName = "LauncherC.exe";
 
@@ -305,67 +309,89 @@ namespace ApertureWebInstaller
                 _btnAction.Enabled = false;
                 _btnAction.Text = "ПОИСК РЕЛИЗА...";
 
-                string apiUrl = "https://api.github.com/repos/" + GitHubRepo + "/releases/latest";
-                string json = await _http.GetStringAsync(apiUrl);
+                ReleaseAssetInfo foundRelease = null;
+                string lastTag = null;
+                Exception lastError = null;
 
-                var serializer = new JavaScriptSerializer();
-                var root = serializer.Deserialize<Dictionary<string, object>>(json);
-
-                string tag = root != null && root.ContainsKey("tag_name")
-                    ? Convert.ToString(root["tag_name"])
-                    : "latest";
-
-                ReleaseAssetInfo zipAsset = null;
-                ReleaseAssetInfo exeAsset = null;
-
-                var assets = root != null && root.ContainsKey("assets") ? root["assets"] as object[] : null;
-                if (assets != null)
+                foreach (var repo in GitHubRepos)
                 {
-                    foreach (var item in assets)
+                    try
                     {
-                        var dict = item as Dictionary<string, object>;
-                        if (dict == null) continue;
+                        string apiUrl = "https://api.github.com/repos/" + repo + "/releases/latest";
+                        string json = await _http.GetStringAsync(apiUrl);
 
-                        string name = dict.ContainsKey("name") ? Convert.ToString(dict["name"]) : "";
-                        string url = dict.ContainsKey("browser_download_url") ? Convert.ToString(dict["browser_download_url"]) : "";
-                        long size = dict.ContainsKey("size") ? Convert.ToInt64(dict["size"]) : 0;
+                        var serializer = new JavaScriptSerializer();
+                        var root = serializer.Deserialize<Dictionary<string, object>>(json);
 
-                        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url))
-                            continue;
+                        string tag = root != null && root.ContainsKey("tag_name")
+                            ? Convert.ToString(root["tag_name"])
+                            : "latest";
+                        lastTag = tag;
 
-                        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zipAsset == null)
+                        ReleaseAssetInfo zipAsset = null;
+                        ReleaseAssetInfo exeAsset = null;
+
+                        var assets = root != null && root.ContainsKey("assets") ? root["assets"] as object[] : null;
+                        if (assets != null)
                         {
-                            zipAsset = new ReleaseAssetInfo
+                            foreach (var item in assets)
                             {
-                                TagName = tag,
-                                AssetName = name,
-                                DownloadUrl = url,
-                                AssetSize = size,
-                                IsZip = true
-                            };
+                                var dict = item as Dictionary<string, object>;
+                                if (dict == null) continue;
+
+                                string name = dict.ContainsKey("name") ? Convert.ToString(dict["name"]) : "";
+                                string url = dict.ContainsKey("browser_download_url") ? Convert.ToString(dict["browser_download_url"]) : "";
+                                long size = dict.ContainsKey("size") ? Convert.ToInt64(dict["size"]) : 0;
+
+                                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url))
+                                    continue;
+
+                                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zipAsset == null)
+                                {
+                                    zipAsset = new ReleaseAssetInfo
+                                    {
+                                        TagName = tag,
+                                        AssetName = name,
+                                        DownloadUrl = url,
+                                        AssetSize = size,
+                                        IsZip = true
+                                    };
+                                }
+                                else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                                         name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                         name.IndexOf("installer", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                         exeAsset == null)
+                                {
+                                    exeAsset = new ReleaseAssetInfo
+                                    {
+                                        TagName = tag,
+                                        AssetName = name,
+                                        DownloadUrl = url,
+                                        AssetSize = size,
+                                        IsZip = false
+                                    };
+                                }
+                            }
                         }
-                        else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                                 name.IndexOf("setup", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                 name.IndexOf("installer", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                 exeAsset == null)
-                        {
-                            exeAsset = new ReleaseAssetInfo
-                            {
-                                TagName = tag,
-                                AssetName = name,
-                                DownloadUrl = url,
-                                AssetSize = size,
-                                IsZip = false
-                            };
-                        }
+
+                        foundRelease = zipAsset ?? exeAsset;
+                        if (foundRelease != null) break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex;
                     }
                 }
 
-                _release = zipAsset ?? exeAsset;
+                _release = foundRelease;
 
                 if (_release == null)
                 {
-                    _lblVersion.Text = "Версия " + tag + " найдена, но архив (.zip) не прикреплён к релизу.";
+                    if (lastError != null && lastTag == null)
+                    {
+                        throw lastError;
+                    }
+                    _lblVersion.Text = "Версия " + (lastTag ?? "?") + " найдена, но архив (.zip) не прикреплён к релизу.";
                     _lblStatus.ForeColor = ErrorRed;
                     _lblStatus.Text = "Не найден файл загрузки в последнем релизе GitHub.";
                     _btnAction.Text = "ПОВТОРИТЬ ПОИСК";
